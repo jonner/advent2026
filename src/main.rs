@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use std::{collections::HashMap, fs::read_to_string};
 
 fn main() {
@@ -11,27 +10,34 @@ fn main() {
     let input = read_to_string(&input_file).expect("Failed to read file");
     tracing::debug!("Read {} chars", input.len());
 
-    let res = most_common(&input).expect("Failed to process input");
+    let histogram = process(&input).expect("Failed to process input");
+    let most = top_three(&histogram, most_common);
+    let least = top_three(&histogram, least_common);
 
-    println!("Result: {res}")
+    println!("Most common: {most}");
+    println!("Least common: {least}");
 }
 
-#[tracing::instrument(ret)]
-fn top_three(mut histogram: HashMap<u64, usize>) -> Option<(u64, u64, u64)> {
-    let mut v = histogram.drain().collect::<Vec<_>>();
-    v.sort_by_key(|a| std::cmp::Reverse(a.1));
+fn top_three<F: FnMut(&(u64, usize), &(u64, usize)) -> std::cmp::Ordering>(
+    histogram: &HashMap<u64, usize>,
+    sort_fn: F,
+) -> u64 {
+    let mut v = histogram.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>();
+    v.sort_by(sort_fn);
     let mut elts = v.iter().take(3).map(|(id, _n)| *id);
-    let first = elts.next()?;
-    let second = elts.next()?;
-    let third = elts.next()?;
-    Some((first, second, third))
+    let first = elts.next().expect("too few elements");
+    let second = elts.next().expect("too few elements");
+    let third = elts.next().expect("too few elements");
+    let common = (first, second, third);
+    common.0 * common.1 * common.2
 }
 
-#[tracing::instrument(ret)]
-fn most_common(input: &str) -> anyhow::Result<u64> {
-    let seen = process(input)?;
-    let common = top_three(seen).ok_or_else(|| anyhow!("Failed to calculate top 3"))?;
-    Ok(common.0 * common.1 * common.2)
+fn least_common(a: &(u64, usize), b: &(u64, usize)) -> std::cmp::Ordering {
+    a.1.cmp(&b.1)
+}
+
+fn most_common(a: &(u64, usize), b: &(u64, usize)) -> std::cmp::Ordering {
+    a.1.cmp(&b.1).reverse()
 }
 
 fn process(input: &str) -> anyhow::Result<HashMap<u64, usize>> {
@@ -69,12 +75,16 @@ mod test {
 43
 76";
 
-    const EXPECTED: u64 = 186276;
+    const EXPECTED_MOST_COMMON: u64 = 186276;
+    const EXPECTED_LEAST_COMMON: u64 = 193050;
 
     #[test]
     fn test() {
         tracing_subscriber::fmt::init();
-        let out = most_common(INPUT).expect("Failed to process input");
-        assert_eq!(out, EXPECTED);
+        let histogram = process(INPUT).expect("Failed to process input");
+        let out = top_three(&histogram, most_common);
+        assert_eq!(out, EXPECTED_MOST_COMMON);
+        let out = top_three(&histogram, least_common);
+        assert_eq!(out, EXPECTED_LEAST_COMMON);
     }
 }
