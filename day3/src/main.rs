@@ -3,6 +3,7 @@ use std::{
     collections::{HashMap, HashSet},
     str::FromStr,
 };
+use tracing::debug;
 
 fn main() {
     tracing_subscriber::fmt::init();
@@ -45,24 +46,29 @@ impl Forest {
         // (x1, y1), (x2, y2)
         let mut found: HashSet<((u32, u32), (u32, u32))> = HashSet::default();
         for (x, y_vals) in self.trees.iter().filter(|(_, vals)| vals.len() > 1) {
-            for pair in y_vals
+            debug!(x, "Checking points in column");
+            for y_pair in y_vals
                 .iter()
                 .array_combinations::<2>()
                 .map(|[a, b]| (*a, *b))
             {
-                let dist = pair.0.abs_diff(pair.1);
+                debug!(?y_pair, "Checking pair...");
+                let dist = y_pair.0.abs_diff(y_pair.1);
                 if x + dist > self.size {
                     continue;
                 }
                 if let Some(rh) = self.trees.get(&(x + dist))
-                    && rh.contains(&pair.0)
-                    && rh.contains(&pair.1)
+                    && rh.contains(&y_pair.0)
+                    && rh.contains(&y_pair.1)
                 {
-                    found.insert(((*x, pair.0), (*x * dist, pair.1)));
+                    let top_left = (*x, y_pair.0);
+                    let bottom_right = (*x * dist, y_pair.1);
+                    debug!(?top_left, ?bottom_right, "Found two corners");
+                    found.insert((top_left, bottom_right));
                 }
             }
         }
-        tracing::debug!(?found, n = found.len());
+        debug!(?found, n = found.len());
         found.len().try_into().unwrap()
     }
 }
