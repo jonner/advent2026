@@ -1,5 +1,6 @@
-use std::{collections::HashSet, str::FromStr};
+use std::{collections::HashSet, iter::repeat_n, str::FromStr};
 
+use itertools::Itertools;
 use nom::{
     IResult, Parser,
     branch::alt,
@@ -11,7 +12,13 @@ use nom::{
 };
 
 fn main() {
-    println!("Hello, world!");
+    let infile = std::env::args()
+        .nth(1)
+        .expect("Please specify the input filename on the commandline");
+    let contents = std::fs::read_to_string(infile).expect("Failed to read file");
+    let buttons: Buttons = contents.parse().expect("Failed to parse buttons");
+    let sum = calculate_possible_numbers(buttons, 3).expect("Failed to calculate possible numbers");
+    println!("Part 1: {sum}");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +31,7 @@ enum Button {
     Backspace,
 }
 
-#[tracing::instrument(ret, level = "debug")]
+#[tracing::instrument(ret, level = "trace")]
 fn parse_button(input: &str) -> IResult<&str, Button> {
     delimited(
         char('['),
@@ -62,21 +69,15 @@ fn parse_buttons(input: &str) -> IResult<&str, Buttons> {
         .parse(input)
 }
 
-fn calculate_possible_numbers(buttons: Buttons) -> anyhow::Result<u32> {
-    let all_numbers: HashSet<u32> = HashSet::default();
-    // single button sequences
-    todo!()
-}
-
 #[derive(Debug, Default)]
 struct Microwave {
     value: u32,
 }
 
 impl Microwave {
-    #[tracing::instrument(ret, level = "debug")]
-    fn press_button(&mut self, button: Button) -> u32 {
-        match button {
+    #[tracing::instrument(ret, level = "trace")]
+    fn press_button(&mut self, button: &Button) -> u32 {
+        match *button {
             Button::Append(n) => {
                 if self.value == 0 {
                     self.value = n
@@ -107,6 +108,36 @@ impl Microwave {
         }
         self.value
     }
+
+    #[tracing::instrument(ret, level = "debug")]
+    fn press_buttons(&mut self, buttons: &[Button]) -> u32 {
+        for button in buttons {
+            self.press_button(button);
+        }
+        self.value
+    }
+}
+
+#[tracing::instrument(ret, skip(buttons), level = "debug")]
+fn calculate_possible_numbers(buttons: Buttons, presses: u32) -> anyhow::Result<u32> {
+    let mut all_numbers: HashSet<u32> = HashSet::default();
+    // 0 buttons presses automatically gets a value of 0
+    all_numbers.insert(0);
+    for n in 1..=presses {
+        tracing::debug!("finding all numbers with {n} button presses");
+        let values = repeat_n(buttons.0.clone().into_iter(), n.try_into().unwrap())
+            .multi_cartesian_product()
+            .map(|b| {
+                let mut m = Microwave::default();
+                let res = m.press_buttons(&b);
+                tracing::debug!(?b, res);
+                res
+            })
+            .collect::<HashSet<_>>();
+        all_numbers.extend(values);
+    }
+    tracing::debug!(?all_numbers);
+    Ok(all_numbers.into_iter().sum())
 }
 
 #[cfg(test)]
@@ -130,51 +161,66 @@ mod test {
 
     #[test]
     fn test_append() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave::default();
-        assert_eq!(5, m.press_button(Button::Append(5)));
-        assert_eq!(56, m.press_button(Button::Append(6)));
-        assert_eq!(560, m.press_button(Button::Append(0)));
+        assert_eq!(5, m.press_button(&Button::Append(5)));
+        assert_eq!(56, m.press_button(&Button::Append(6)));
+        assert_eq!(560, m.press_button(&Button::Append(0)));
     }
 
     #[test]
     fn test_multiply() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave::default();
-        assert_eq!(0, m.press_button(Button::Multiply(11)));
+        assert_eq!(0, m.press_button(&Button::Multiply(11)));
         let mut m = Microwave { value: 123 };
-        assert_eq!(1353, m.press_button(Button::Multiply(11)));
+        assert_eq!(1353, m.press_button(&Button::Multiply(11)));
     }
 
     #[test]
     fn test_divide() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave::default();
-        assert_eq!(0, m.press_button(Button::Divide(11)));
+        assert_eq!(0, m.press_button(&Button::Divide(11)));
         let mut m = Microwave { value: 118 };
-        assert_eq!(16, m.press_button(Button::Divide(7)));
-        assert_eq!(2, m.press_button(Button::Divide(7)));
+        assert_eq!(16, m.press_button(&Button::Divide(7)));
+        assert_eq!(2, m.press_button(&Button::Divide(7)));
     }
 
     #[test]
     fn test_octal() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave { value: 123 };
-        assert_eq!(173, m.press_button(Button::Octal));
-        assert_eq!(255, m.press_button(Button::Octal));
+        assert_eq!(173, m.press_button(&Button::Octal));
+        assert_eq!(255, m.press_button(&Button::Octal));
     }
 
     #[test]
     fn test_backspace() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave { value: 321 };
-        assert_eq!(32, m.press_button(Button::Backspace));
-        assert_eq!(3, m.press_button(Button::Backspace));
-        assert_eq!(0, m.press_button(Button::Backspace));
-        assert_eq!(0, m.press_button(Button::Backspace));
+        assert_eq!(32, m.press_button(&Button::Backspace));
+        assert_eq!(3, m.press_button(&Button::Backspace));
+        assert_eq!(0, m.press_button(&Button::Backspace));
+        assert_eq!(0, m.press_button(&Button::Backspace));
     }
 
     #[test]
     fn test_replace() {
+        _ = tracing_subscriber::fmt::try_init();
         let mut m = Microwave { value: 0 };
-        assert_eq!(8, m.press_button(Button::Replace(0, 8)));
+        assert_eq!(8, m.press_button(&Button::Replace(0, 8)));
         let mut m = Microwave { value: 101 };
-        assert_eq!(808, m.press_button(Button::Replace(1, 8)));
-        assert_eq!(808, m.press_button(Button::Replace(1, 6)));
+        assert_eq!(808, m.press_button(&Button::Replace(1, 8)));
+        assert_eq!(808, m.press_button(&Button::Replace(1, 8)));
+    }
+
+    #[test]
+    fn test_combinations() {
+        _ = tracing_subscriber::fmt::try_init();
+        let buttons: Buttons = INPUT.parse().expect("Failed to parse");
+        let sum =
+            calculate_possible_numbers(buttons, 3).expect("Failed to calculate possible numbers");
+        assert_eq!(sum, 4268)
     }
 }
