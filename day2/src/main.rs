@@ -120,7 +120,7 @@ mod test {
 
     #[test]
     fn test_part1() {
-        _ = tracing_subscriber::fmt::init();
+        _ = tracing_subscriber::fmt::try_init();
 
         assert_eq!(16, run_program("obbvb"));
         assert_eq!(11, run_program("roygbv"));
