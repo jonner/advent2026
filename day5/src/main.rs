@@ -38,10 +38,10 @@ fn parse_button(input: &str) -> IResult<&str, Button> {
         alt((
             tag("bksp").map(|_| Button::Backspace),
             tag("oct").map(|_| Button::Octal),
-            preceded(tag("*"), u32).map(|n| Button::Multiply(n)),
-            preceded(tag("/"), u32).map(|n| Button::Divide(n)),
+            preceded(tag("*"), u32).map(Button::Multiply),
+            preceded(tag("/"), u32).map(Button::Divide),
             separated_pair(u32, tag("->"), u32).map(|(from, to)| Button::Replace(from, to)),
-            u32.map(|n| Button::Append(n)),
+            u32.map(Button::Append),
         )),
         char(']'),
     )
