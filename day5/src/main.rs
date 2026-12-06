@@ -1,5 +1,10 @@
-use std::{collections::HashSet, iter::repeat_n, str::FromStr};
+use std::{
+    collections::{HashSet, VecDeque},
+    iter::repeat_n,
+    str::FromStr,
+};
 
+use anyhow::anyhow;
 use itertools::Itertools;
 use nom::{
     IResult, Parser,
@@ -17,8 +22,12 @@ fn main() {
         .expect("Please specify the input filename on the commandline");
     let contents = std::fs::read_to_string(infile).expect("Failed to read file");
     let buttons: Buttons = contents.parse().expect("Failed to parse buttons");
-    let sum = calculate_possible_numbers(buttons, 3).expect("Failed to calculate possible numbers");
+    let sum = calculate_possible_numbers(buttons.clone(), 3)
+        .expect("Failed to calculate possible numbers");
     println!("Part 1: {sum}");
+    let sum =
+        calculate_possible_numbers_part_2(buttons).expect("Failed to calculate possible numbers");
+    println!("Part 2: {sum}");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,11 +119,13 @@ impl Microwave {
     }
 
     #[tracing::instrument(ret, level = "debug")]
-    fn press_buttons(&mut self, buttons: &[Button]) -> u32 {
+    fn press_buttons(&mut self, buttons: &[Button]) -> anyhow::Result<u32> {
         for button in buttons {
-            self.press_button(button);
+            if self.press_button(button) > 9999 {
+                return Err(anyhow::anyhow!("button press exceeded 4 digits"));
+            }
         }
-        self.value
+        Ok(self.value)
     }
 }
 
@@ -130,11 +141,45 @@ fn calculate_possible_numbers(buttons: Buttons, presses: u32) -> anyhow::Result<
             .map(|b| {
                 let mut m = Microwave::default();
                 let res = m.press_buttons(&b);
-                tracing::debug!(?b, res);
+                tracing::debug!(?b, ?res);
                 res
             })
-            .collect::<HashSet<_>>();
+            .collect::<anyhow::Result<HashSet<_>>>()?;
         all_numbers.extend(values);
+    }
+    tracing::debug!(?all_numbers);
+    Ok(all_numbers.into_iter().sum())
+}
+
+#[tracing::instrument(ret, skip(buttons), level = "debug")]
+fn calculate_possible_numbers_part_2(buttons: Buttons) -> anyhow::Result<u32> {
+    let mut all_numbers: HashSet<u32> = HashSet::default();
+    // 0 buttons presses automatically gets a value of 0
+    all_numbers.insert(0);
+    let mut options = buttons
+        .0
+        .clone()
+        .into_iter()
+        .map(|b| vec![b])
+        .collect::<VecDeque<_>>();
+    while let Some(path) = options.pop_front() {
+        let mut m = Microwave::default();
+        if let Ok(val) = m.press_buttons(path.as_slice()) {
+            tracing::trace!(?path, val);
+            // if we've already seen this number than we can't produce any
+            // additional unique numbers by simply pressing more buttons
+            if all_numbers.insert(val) {
+                // evaluate all buttons after this since it didn't exceed 4 digits
+                options.extend(buttons.0.clone().into_iter().map(|b| {
+                    let mut newpath = path.clone();
+                    newpath.push(b);
+                    newpath
+                }));
+            }
+            tracing::trace!(noptionsleft = options.len(), found = all_numbers.len());
+        } else {
+            tracing::debug!(?path, "button press exceeded 4 digits, aborting branch")
+        }
     }
     tracing::debug!(?all_numbers);
     Ok(all_numbers.into_iter().sum())
@@ -222,5 +267,14 @@ mod test {
         let sum =
             calculate_possible_numbers(buttons, 3).expect("Failed to calculate possible numbers");
         assert_eq!(sum, 4268)
+    }
+
+    #[test]
+    fn test_combinations_part_2() {
+        _ = tracing_subscriber::fmt::try_init();
+        let buttons: Buttons = INPUT.parse().expect("Failed to parse");
+        let sum = calculate_possible_numbers_part_2(buttons)
+            .expect("Failed to calculate possible numbers");
+        assert_eq!(sum, 35332647)
     }
 }
