@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{collections::HashMap, ops::Add, str::FromStr};
 
 use nom::{
     IResult, Parser,
@@ -9,7 +9,14 @@ use nom::{
 };
 
 fn main() {
-    println!("Hello, world!");
+    tracing_subscriber::fmt::init();
+    let infile = std::env::args()
+        .nth(1)
+        .expect("Please provide a filename as an argument");
+    let contents = std::fs::read_to_string(infile).expect("Failed to read file");
+    let map = build_map(&contents).expect("Failed to build map");
+    let pt = resolve_location(&map, "SHOVEL").expect("Failed to resolve location");
+    println!("Part 1: {},{}", pt.x, pt.y)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,10 +68,57 @@ fn parse_location(input: &str) -> IResult<&str, Location> {
     .parse(input)
 }
 
+fn build_map(input: &str) -> anyhow::Result<HashMap<String, LocationSpec>> {
+    input
+        .lines()
+        .map(|line| line.parse::<Location>().map(|loc| (loc.id, loc.spec)))
+        .collect::<Result<HashMap<_, _>, _>>()
+}
+
+#[tracing::instrument(ret, skip(map), level = "debug")]
+fn resolve_location(map: &HashMap<String, LocationSpec>, loc: &str) -> anyhow::Result<Point> {
+    match map
+        .get(loc)
+        .ok_or_else(|| anyhow::anyhow!("Couldn't find {loc}"))?
+    {
+        LocationSpec::Exact { pt } => Ok(pt.clone()),
+        LocationSpec::Relative { other_id, pt } => {
+            let origin = resolve_location(map, other_id)?;
+            Ok(origin + pt)
+        }
+        LocationSpec::Between { a, b } => {
+            let a = resolve_location(map, a)?;
+            let b = resolve_location(map, b)?;
+            Ok(Point {
+                x: (a.x + b.x) / 2,
+                y: (a.y + b.y) / 2,
+            })
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Point {
     x: i32,
     y: i32,
+}
+
+impl Add<&Self> for Point {
+    type Output = Self;
+
+    fn add(self, rhs: &Self) -> Self::Output {
+        Point {
+            x: self.x + rhs.x,
+            y: self.y + rhs.y,
+        }
+    }
+}
+impl Add for Point {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        self + &rhs
+    }
 }
 
 fn parse_point(input: &str) -> IResult<&str, Point> {
@@ -183,7 +237,9 @@ D is between E and B
 
     #[test]
     fn test_part1() {
-        todo!();
+        let map = build_map(INPUT).expect("Failed to build a map");
+        let pt = resolve_location(&map, "SHOVEL").expect("Failed to resolve location");
+        assert_eq!(pt, Point { x: 10185, y: 13797 })
     }
 
     #[test]
